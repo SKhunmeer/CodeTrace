@@ -17,6 +17,14 @@ wheels/
 # Kiro session and settings — workspace config is committed, but not personal settings
 .kiro/settings/mcp.json
 
+# Local agent/tool workspaces and installer-generated skill symlinks
+# Canonical skill files live in .agents/skills/; these dirs only mirror them.
+.claude/
+.kiro/skills/
+kiri/
+freebuff/
+.freebuff/
+
 # Coverage and test artifacts
 .coverage
 htmlcov/
