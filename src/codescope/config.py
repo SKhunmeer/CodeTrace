@@ -4,14 +4,34 @@ Centralized application configuration.
 All settings are read from environment variables or a .env file.
 No credentials are hardcoded here. Required fields have no default
 and will raise a ValidationError on startup if absent.
+
+Production guards (model_validator): debug/SQL echo forbidden,
+placeholder secrets rejected, JSON logs enforced.
+Secrets are never logged: DSN fields use redacted reprs.
 """
 
 from __future__ import annotations
 
 from functools import lru_cache
 
-from pydantic import Field, PostgresDsn, RedisDsn, field_validator
+from pydantic import Field, PostgresDsn, RedisDsn, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_PLACEHOLDER_SECRETS = {"changeme", "password", "secret", "change-me", "postgres", "redis"}
+
+
+def _redact_dsn(url: str) -> str:
+    """Replace the password in a DSN with '***' for safe repr/logging."""
+    if "://" not in url:
+        return "***"
+    scheme, rest = url.split("://", 1)
+    if "@" not in rest:
+        return url
+    userinfo, host = rest.rsplit("@", 1)
+    if ":" in userinfo:
+        user = userinfo.split(":", 1)[0]
+        return f"{scheme}://{user}:***@{host}"
+    return url
 
 
 class Settings(BaseSettings):
@@ -21,7 +41,8 @@ class Settings(BaseSettings):
         env_file=".env",
         env_file_encoding="utf-8",
         case_sensitive=False,
-        extra="ignore",  # ignore unknown env vars — do not raise
+        extra="ignore",
+        hide_input_in_errors=True,  # never echo secrets into validation errors
     )
 
     # ------------------------------------------------------------------ #
@@ -75,6 +96,29 @@ class Settings(BaseSettings):
     redis_max_connections: int = Field(default=20, ge=1)
 
     # ------------------------------------------------------------------ #
+    # Observability — OpenTelemetry
+    # ------------------------------------------------------------------ #
+    otel_enabled: bool = Field(
+        default=True,
+        description="Enable OpenTelemetry tracing. Set false to disable entirely.",
+    )
+    otel_service_name: str = Field(default="codescope", description="OTLP service.name resource attribute")
+    otel_exporter_otlp_endpoint: str | None = Field(
+        default=None,
+        description="OTLP/HTTP endpoint, e.g. http://localhost:4318. None = no exporter (SDK still traces).",
+    )
+    otel_traces_sampler_arg: float = Field(
+        default=1.0,
+        ge=0.0,
+        le=1.0,
+        description="Trace sampling ratio (ParentBased TraceIdRatioBased).",
+    )
+    metrics_enabled: bool = Field(
+        default=True,
+        description="Enable Prometheus metrics middleware and /metrics endpoint.",
+    )
+
+    # ------------------------------------------------------------------ #
     # Validators
     # ------------------------------------------------------------------ #
     @field_validator("environment")
@@ -82,7 +126,7 @@ class Settings(BaseSettings):
     def validate_environment(cls, v: str) -> str:
         allowed = {"development", "test", "production"}
         if v.lower() not in allowed:
-            raise ValueError(f"environment must be one of {allowed}, got {v!r}")
+            raise ValueError(f"environment must be one of {allowed}")
         return v.lower()
 
     @field_validator("log_level")
@@ -91,7 +135,7 @@ class Settings(BaseSettings):
         allowed = {"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"}
         upper = v.upper()
         if upper not in allowed:
-            raise ValueError(f"log_level must be one of {allowed}, got {v!r}")
+            raise ValueError(f"log_level must be one of {allowed}")
         return upper
 
     @field_validator("log_format")
@@ -100,16 +144,23 @@ class Settings(BaseSettings):
         allowed = {"json", "console"}
         lower = v.lower()
         if lower not in allowed:
-            raise ValueError(f"log_format must be one of {allowed}, got {v!r}")
+            raise ValueError(f"log_format must be one of {allowed}")
         return lower
 
-    @field_validator("debug")
-    @classmethod
-    def warn_debug_in_production(cls, v: bool, info: object) -> bool:
-        # Can't access other fields easily in field_validator without model_validator,
-        # so we just return the value. The README documents that debug=True must
-        # never be set in production.
-        return v
+    @model_validator(mode="after")
+    def enforce_production_guards(self) -> "Settings":
+        if self.is_production:
+            if self.debug:
+                raise ValueError("DEBUG must be false in production")
+            if self.database_echo:
+                raise ValueError("DATABASE_ECHO must be false in production")
+            if self.log_format != "json":
+                raise ValueError("LOG_FORMAT must be 'json' in production")
+            for label, url in (("DATABASE_URL", self.database_url_str), ("REDIS_URL", self.redis_url_str)):
+                password = url.split("://", 1)[1].rsplit("@", 1)[0].split(":", 1)[-1] if "@" in url.split("://", 1)[1] else ""
+                if password.lower() in _PLACEHOLDER_SECRETS or not password:
+                    raise ValueError(f"{label} must contain a real (non-placeholder) password in production")
+        return self
 
     # ------------------------------------------------------------------ #
     # Convenience properties
@@ -131,6 +182,22 @@ class Settings(BaseSettings):
     def redis_url_str(self) -> str:
         """Return Redis URL as plain string."""
         return str(self.redis_url)
+
+    @property
+    def database_url_redacted(self) -> str:
+        return _redact_dsn(self.database_url_str)
+
+    @property
+    def redis_url_redacted(self) -> str:
+        return _redact_dsn(self.redis_url_str)
+
+    def __repr__(self) -> str:
+        # Secret-safe: DSNs always redacted.
+        return (
+            f"Settings(app={self.app_name!r}, env={self.environment!r}, "
+            f"database={self.database_url_redacted!r}, redis={self.redis_url_redacted!r}, "
+            f"otel_enabled={self.otel_enabled}, metrics_enabled={self.metrics_enabled})"
+        )
 
 
 @lru_cache(maxsize=1)
