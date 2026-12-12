@@ -1,7 +1,7 @@
 [project]
-name = "codetrace"
+name = "codescope"
 version = "0.1.0"
-description = "Add your description here"
+description = "AI-powered GitHub Pull Request Review Engine"
 readme = "README.md"
 authors = [
     { name = "Syed_Khunmeer", email = "syedkhunmeer164@gmail.com" }
@@ -10,7 +10,7 @@ requires-python = ">=3.12"
 dependencies = []
 
 [project.scripts]
-codetrace = "codetrace:main"
+codescope = "codescope:main"
 
 [build-system]
 requires = ["uv_build>=0.13.6,<0.14.0"]
