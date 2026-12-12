@@ -19,6 +19,8 @@ dependencies = [
     "asyncpg>=0.29.0",
     # Database migrations
     "alembic>=1.13.0",
+    # Redis client (connectivity check; full job queue in later milestone)
+    "redis>=5.0.0",
     # Structured logging
     "structlog>=24.1.0",
 ]
