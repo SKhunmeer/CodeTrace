@@ -8,3 +8,19 @@ wheels/
 
 # Virtual environments
 .venv
+
+# Environment and secrets — never commit
+.env
+.env.*
+!.env.example
+
+# Kiro session and settings — workspace config is committed, but not personal settings
+.kiro/settings/mcp.json
+
+# Coverage and test artifacts
+.coverage
+htmlcov/
+.pytest_cache/
+
+# OS artifacts
+.DS_Store
