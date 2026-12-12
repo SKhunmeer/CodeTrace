@@ -14,8 +14,8 @@ dependencies = [
     # Validation and configuration
     "pydantic>=2.7.0",
     "pydantic-settings>=2.3.0",
-    # Database — ORM and driver
-    "sqlalchemy>=2.0.30",
+    # Database — ORM and driver (asyncio extra pulls in greenlet)
+    "sqlalchemy[asyncio]>=2.0.30",
     "asyncpg>=0.29.0",
     # Database migrations
     "alembic>=1.13.0",
